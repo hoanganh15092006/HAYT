@@ -1,8 +1,8 @@
 (() => {
   'use strict';
 
-  if (window.__ytProLiteV3 || location.pathname.startsWith('/live_chat')) return;
-  window.__ytProLiteV3 = true;
+  if (window.__ytProLiteV31 || location.pathname.startsWith('/live_chat')) return;
+  window.__ytProLiteV31 = true;
 
   const cfg = {
     enabled: true,
@@ -17,19 +17,129 @@
 
   let pendingCount = 0;
   let flushTimer = 0;
-  function countBlocked() {
-    pendingCount++;
+  function countBlocked(n = 1) {
+    pendingCount += n;
     if (!flushTimer) {
       flushTimer = setTimeout(() => {
-        const n = pendingCount;
+        const total = pendingCount;
         pendingCount = 0;
         flushTimer = 0;
-        window.dispatchEvent(new CustomEvent('yt-pro-blocked', { detail: n }));
+        window.dispatchEvent(new CustomEvent('yt-pro-blocked', { detail: total }));
       }, 4000);
     }
   }
 
-  // 1. Background Play & NonStop (zero DOM overhead)
+  // =========================================================================
+  // 1. ULTRA-TARGETED /youtubei/v1/player ONLY SANITIZER
+  //    - NO global JSON.parse hook (0% scroll/UI/comment lag!)
+  //    - NO network blocking (0 ERR_BLOCKED_BY_CLIENT penalty!)
+  //    - Runs ONLY ONCE per video so ads & "Bỏ qua" button never even load!
+  // =========================================================================
+  function stripPlayerAds(obj) {
+    if (!cfg.enabled || !cfg.adblock || !obj || typeof obj !== 'object') return obj;
+    let stripped = 0;
+
+    const targets = [obj, obj.playerResponse];
+    for (let i = 0; i < targets.length; i++) {
+      const p = targets[i];
+      if (!p || typeof p !== 'object') continue;
+      if (p.adPlacements !== undefined) {
+        delete p.adPlacements;
+        stripped++;
+      }
+      if (p.playerAds !== undefined) {
+        delete p.playerAds;
+        stripped++;
+      }
+      if (p.adSlots !== undefined) {
+        delete p.adSlots;
+        stripped++;
+      }
+      if (p.adBreakHeartbeatParams !== undefined) {
+        delete p.adBreakHeartbeatParams;
+        stripped++;
+      }
+      const msg = p.auxiliaryUi?.messageRenderers;
+      if (msg && typeof msg === 'object') {
+        delete msg.bkaEnforcementMessageViewModel;
+        delete msg.enforcementMessageViewModel;
+      }
+    }
+
+    if (stripped > 0) countBlocked(1);
+    return obj;
+  }
+
+  // Hook window.ytInitialPlayerResponse (initial /watch load — runs 1 time)
+  let initialPR = window.ytInitialPlayerResponse;
+  if (initialPR && typeof initialPR === 'object') stripPlayerAds(initialPR);
+  try {
+    Object.defineProperty(window, 'ytInitialPlayerResponse', {
+      configurable: true,
+      enumerable: true,
+      get: () => initialPR,
+      set(v) {
+        initialPR = v && typeof v === 'object' ? stripPlayerAds(v) : v;
+      }
+    });
+  } catch (_) {}
+
+  // Hook Response.prototype.text & json ONLY for `/youtubei/v1/player` (SPA video switch — runs 1 time per video)
+  // YouTube reads `/youtubei/v1/player` via response.text(), so catching it here avoids hooking JSON.parse!
+  const origResText = Response.prototype.text;
+  Response.prototype.text = async function text() {
+    const raw = await origResText.call(this);
+    if (
+      cfg.enabled &&
+      cfg.adblock &&
+      this.url &&
+      this.url.includes('/youtubei/v1/player') &&
+      raw &&
+      raw.includes('adPlacements')
+    ) {
+      try {
+        const parsed = JSON.parse(raw);
+        stripPlayerAds(parsed);
+        return JSON.stringify(parsed);
+      } catch (_) {}
+    }
+    return raw;
+  };
+
+  const origResJson = Response.prototype.json;
+  Response.prototype.json = async function json() {
+    const data = await origResJson.call(this);
+    if (cfg.enabled && cfg.adblock && this.url && this.url.includes('/youtubei/v1/player')) {
+      stripPlayerAds(data);
+    }
+    return data;
+  };
+
+  // Also cover XMLHttpRequest ONLY when URL is `/youtubei/v1/player` (0 overhead on all other XHRs)
+  const origXhrOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function open(method, url, ...rest) {
+    if (cfg.enabled && cfg.adblock && typeof url === 'string' && url.includes('/youtubei/v1/player')) {
+      this.addEventListener('readystatechange', () => {
+        if (this.readyState === 4 && (this.responseType === '' || this.responseType === 'text')) {
+          try {
+            const raw = this.responseText;
+            if (raw && raw.includes('adPlacements')) {
+              const parsed = JSON.parse(raw);
+              stripPlayerAds(parsed);
+              const clean = JSON.stringify(parsed);
+              Object.defineProperty(this, 'responseText', { value: clean, configurable: true });
+              Object.defineProperty(this, 'response', { value: clean, configurable: true });
+            }
+          } catch (_) {}
+        }
+      });
+    }
+    return origXhrOpen.call(this, method, url, ...rest);
+  };
+
+  // =========================================================================
+  // 2. BACKGROUND PLAY & NONSTOP (0% CPU)
+  // =========================================================================
   const stopVis = (e) => {
     if (cfg.enabled && cfg.backgroundPlay) e.stopImmediatePropagation();
   };
@@ -42,7 +152,9 @@
     }
   }, 50000);
 
-  // 2. Pure #movie_player Video Ad Skipper (Zero JSON/Fetch hooks!)
+  // =========================================================================
+  // 3. FALLBACK #movie_player AUTO-SKIPPER (NO `isTrusted` CLICK NEEDED!)
+  // =========================================================================
   const QUALITIES = [
     'highres',
     'hd2880',
@@ -61,7 +173,15 @@
   let wasInAd = false;
   let userMuted = false;
   let lastQualityVid = '';
+  let reloadedInterstitialVid = '';
   const audioMap = new WeakMap();
+
+  function getRealWatchVideoId() {
+    if (location.pathname === '/watch') {
+      return new URLSearchParams(location.search).get('v') || '';
+    }
+    return '';
+  }
 
   function applyNormalSettings() {
     if (!boundPlayer || !cfg.enabled) return;
@@ -104,7 +224,7 @@
 
     if (cfg.preferredQuality !== 'auto') {
       try {
-        const vid = boundPlayer.getVideoData?.()?.video_id || '';
+        const vid = getRealWatchVideoId() || boundPlayer.getVideoData?.()?.video_id || '';
         if (vid && vid !== lastQualityVid) {
           const avail = boundPlayer.getAvailableQualityLevels?.();
           if (Array.isArray(avail) && avail.length > 0) {
@@ -148,30 +268,55 @@
     if (!wasInAd) {
       wasInAd = true;
       if (boundVideo) userMuted = boundVideo.muted;
-      countBlocked();
+      countBlocked(1);
     }
 
-    if (boundVideo) {
-      boundVideo.muted = true;
-      if (Number.isFinite(boundVideo.duration) && boundVideo.duration > 0.2) {
-        try {
-          boundVideo.currentTime = boundVideo.duration;
-        } catch (_) {}
-      }
+    // Try internal YouTube player skip APIs first
+    try {
+      boundPlayer.skipAd?.();
+      boundPlayer.finishAd?.();
+    } catch (_) {}
+
+    // Bypass static post-ad interstitial ("Bỏ qua" screen where YouTube blocks untrusted .click())
+    const realVid = getRealWatchVideoId();
+    if (
+      realVid &&
+      reloadedInterstitialVid !== realVid &&
+      boundPlayer.querySelector('.ytp-ad-action-interstitial')
+    ) {
+      reloadedInterstitialVid = realVid;
       try {
-        boundVideo.playbackRate = 16;
+        boundPlayer.loadVideoById?.(realVid);
+        return;
       } catch (_) {}
     }
 
-    const skipBtn = boundPlayer.querySelector(
-      '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-slot button'
-    );
-    if (skipBtn) skipBtn.click();
+    // Fast-end ad stream naturally (duration - 0.12 at 16x fires genuine native `ended` event!)
+    if (boundVideo) {
+      boundVideo.muted = true;
+      try {
+        boundVideo.playbackRate = 16;
+      } catch (_) {}
+      const dur = boundVideo.duration;
+      if (Number.isFinite(dur) && dur > 0.3) {
+        const targetTime = dur - 0.12;
+        if (boundVideo.currentTime < targetTime - 0.2) {
+          try {
+            boundVideo.currentTime = targetTime;
+          } catch (_) {}
+        }
+        if (boundVideo.paused) {
+          boundVideo.play().catch(() => {});
+        }
+      }
+    }
   }
 
   const playerObserver = new MutationObserver(handlePlayerAdState);
 
-  // 3. Picture-in-Picture & Toast
+  // =========================================================================
+  // 4. PICTURE-IN-PICTURE & CONTROLS
+  // =========================================================================
   function showToast(msg) {
     let el = document.getElementById('yt-pro-toast');
     if (!el) {
@@ -190,7 +335,10 @@
   }
 
   async function togglePiP() {
-    const v = boundVideo || document.querySelector('#movie_player video') || document.querySelector('video');
+    const v =
+      boundVideo ||
+      document.querySelector('#movie_player video') ||
+      document.querySelector('video');
     if (!v) return;
     try {
       v.removeAttribute('disablepictureinpicture');
@@ -258,6 +406,18 @@
     controls.insertBefore(btn, controls.firstChild);
   }
 
+  function onVideoTimeUpdate() {
+    if (
+      boundPlayer &&
+      cfg.enabled &&
+      cfg.adblock &&
+      (boundPlayer.classList.contains('ad-showing') ||
+        boundPlayer.classList.contains('ad-interrupting'))
+    ) {
+      handlePlayerAdState();
+    }
+  }
+
   function attachToPlayer() {
     const p = document.getElementById('movie_player');
     if (!p) return;
@@ -266,11 +426,11 @@
     if (v && v !== boundVideo) {
       if (boundVideo) {
         boundVideo.removeEventListener('loadedmetadata', handlePlayerAdState);
-        boundVideo.removeEventListener('durationchange', handlePlayerAdState);
+        boundVideo.removeEventListener('timeupdate', onVideoTimeUpdate);
       }
       boundVideo = v;
       boundVideo.addEventListener('loadedmetadata', handlePlayerAdState, { passive: true });
-      boundVideo.addEventListener('durationchange', handlePlayerAdState, { passive: true });
+      boundVideo.addEventListener('timeupdate', onVideoTimeUpdate, { passive: true });
     }
 
     if (p !== boundPlayer) {
@@ -284,17 +444,36 @@
     applyNormalSettings();
   }
 
-  // NonStop idle dialog auto-confirm via Polymer event only
   document.addEventListener(
     'iron-overlay-opened',
     (e) => {
-      if (!cfg.enabled || !cfg.backgroundPlay) return;
+      if (!cfg.enabled) return;
       const t = e?.target;
       if (!t || typeof t.querySelector !== 'function') return;
-      const yt = t.querySelector('yt-you-there-renderer, ytmusic-you-there-renderer');
-      if (yt) {
-        yt.querySelector('button')?.click();
-        boundPlayer?.playVideo?.();
+
+      if (cfg.adblock) {
+        const enf = t.matches?.('ytd-enforcement-message-view-model, yt-enforcement-message-view-model')
+          ? t
+          : t.querySelector('ytd-enforcement-message-view-model, yt-enforcement-message-view-model');
+        if (enf) {
+          (enf.closest('tp-yt-paper-dialog') || t).remove();
+          const bd = document.querySelector('tp-yt-iron-overlay-backdrop.opened');
+          if (bd) {
+            bd.classList.remove('opened');
+            bd.style.display = 'none';
+          }
+          document.body?.style?.removeProperty('overflow');
+          boundPlayer?.playVideo?.();
+          return;
+        }
+      }
+
+      if (cfg.backgroundPlay) {
+        const yt = t.querySelector('yt-you-there-renderer, ytmusic-you-there-renderer');
+        if (yt) {
+          yt.querySelector('button')?.click();
+          boundPlayer?.playVideo?.();
+        }
       }
     },
     { capture: true, passive: true }
@@ -304,11 +483,18 @@
     'yt-navigate-finish',
     () => {
       lastQualityVid = '';
+      reloadedInterstitialVid = '';
       attachToPlayer();
-      setTimeout(attachToPlayer, 500);
+      setTimeout(attachToPlayer, 400);
     },
     { passive: true }
   );
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', attachToPlayer, { once: true, passive: true });
+  } else {
+    attachToPlayer();
+  }
 
   window.addEventListener('keydown', (e) => {
     if (!cfg.enabled) return;
@@ -335,6 +521,4 @@
       showToast('YT Pro: Đã tạm dừng video theo hẹn giờ ngủ');
     }
   });
-
-  attachToPlayer();
 })();
