@@ -5,3 +5,4 @@ Desktop.ini
 *.crx
 *.pem
 node_modules/
+_metadata/
