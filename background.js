@@ -1,5 +1,5 @@
 const SLEEP_ALARM_NAME = 'yt-pro-sleep-timer';
-const tabCounts = new Map();
+const DNR_RULESET_ID = 'yt_ad_telemetry';
 
 const DEFAULT_CONFIG = {
   enabled: true,
@@ -14,12 +14,22 @@ const DEFAULT_CONFIG = {
   sleepEndTime: 0
 };
 
+function syncDnrRuleset(enabled, adblock) {
+  const shouldEnable = enabled !== false && adblock !== false;
+  chrome.declarativeNetRequest
+    .updateEnabledRulesets(
+      shouldEnable
+        ? { enableRulesetIds: [DNR_RULESET_ID] }
+        : { disableRulesetIds: [DNR_RULESET_ID] }
+    )
+    .catch(() => {});
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.get(DEFAULT_CONFIG, (current) => {
-    chrome.storage.local.set({
-      ...DEFAULT_CONFIG,
-      ...current
-    });
+    const merged = { ...DEFAULT_CONFIG, ...current };
+    chrome.storage.local.set(merged);
+    syncDnrRuleset(merged.enabled, merged.adblock);
   });
   chrome.action.setBadgeBackgroundColor({ color: '#d97706' }).catch(() => {});
 });
@@ -29,12 +39,14 @@ function formatBadge(n) {
   return n > 999 ? '999+' : String(n);
 }
 
+const tabKey = (tabId) => `t_${tabId}`;
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === 'AD_BLOCKED') {
     const delta = Math.max(1, Number(msg.count) || 1);
     const tabId = sender?.tab?.id;
 
-    chrome.storage.local.get({ enabled: true, totalBlocked: 0 }, (data) => {
+    chrome.storage.local.get({ enabled: true, totalBlocked: 0 }, async (data) => {
       if (data.enabled === false) {
         sendResponse({ ok: false });
         return;
@@ -44,8 +56,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       chrome.storage.local.set({ totalBlocked: nextTotal });
 
       if (typeof tabId === 'number') {
-        const nextTab = (tabCounts.get(tabId) || 0) + delta;
-        tabCounts.set(tabId, nextTab);
+        const key = tabKey(tabId);
+        const sess = await chrome.storage.session.get({ [key]: 0 });
+        const nextTab = (Number(sess[key]) || 0) + delta;
+        await chrome.storage.session.set({ [key]: nextTab });
         chrome.action.setBadgeBackgroundColor({ tabId, color: '#d97706' }).catch(() => {});
         chrome.action.setBadgeText({ tabId, text: formatBadge(nextTab) }).catch(() => {});
       }
@@ -55,9 +69,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg?.type === 'GET_TAB_COUNT') {
-    const count = typeof msg.tabId === 'number' ? tabCounts.get(msg.tabId) || 0 : 0;
-    sendResponse({ tabBlocked: count });
-    return false;
+    if (typeof msg.tabId !== 'number') {
+      sendResponse({ tabBlocked: 0 });
+      return false;
+    }
+    const key = tabKey(msg.tabId);
+    chrome.storage.session.get({ [key]: 0 }, (sess) => {
+      sendResponse({ tabBlocked: Number(sess[key]) || 0 });
+    });
+    return true;
   }
 
   if (msg?.type === 'SET_SLEEP_TIMER') {
@@ -79,9 +99,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg?.type === 'RESET_STATS') {
-    tabCounts.clear();
-    chrome.storage.local.set({ totalBlocked: 0 }, () => {
-      sendResponse({ ok: true });
+    chrome.storage.session.clear(() => {
+      chrome.storage.local.set({ totalBlocked: 0 }, () => {
+        sendResponse({ ok: true });
+      });
     });
     return true;
   }
@@ -106,26 +127,20 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'loading') {
-    tabCounts.set(tabId, 0);
+    chrome.storage.session.remove(tabKey(tabId)).catch(() => {});
     chrome.action.setBadgeText({ tabId, text: '' }).catch(() => {});
   }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  tabCounts.delete(tabId);
+  chrome.storage.session.remove(tabKey(tabId)).catch(() => {});
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.enabled) {
-    const isEnabled = changes.enabled.newValue !== false;
-    for (const [tabId, count] of tabCounts.entries()) {
-      if (!isEnabled) {
-        chrome.action.setBadgeBackgroundColor({ tabId, color: '#52525b' }).catch(() => {});
-        chrome.action.setBadgeText({ tabId, text: 'OFF' }).catch(() => {});
-      } else {
-        chrome.action.setBadgeBackgroundColor({ tabId, color: '#d97706' }).catch(() => {});
-        chrome.action.setBadgeText({ tabId, text: formatBadge(count) }).catch(() => {});
-      }
-    }
+  if (area !== 'local') return;
+  if (changes.enabled || changes.adblock) {
+    chrome.storage.local.get({ enabled: true, adblock: true }, (cfg) => {
+      syncDnrRuleset(cfg.enabled, cfg.adblock);
+    });
   }
 });

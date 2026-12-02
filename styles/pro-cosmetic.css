@@ -1,52 +1,54 @@
-/* Ad-Free & Anti-Upsell Cosmetic Rules */
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-ad-slot-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ad-slot-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-in-feed-ad-layout-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-banner-promo-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-statement-banner-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-mealbar-promo-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) yt-mealbar-promo-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-display-ad-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-promoted-sparkles-web-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-promoted-sparkles-text-search-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-promoted-video-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-compact-promoted-video-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-player-legacy-desktop-watch-ads-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-action-companion-ad-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-brand-video-singleton-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-brand-video-shelf-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytm-promoted-sparkles-web-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytm-companion-ad-renderer,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads-description-sheet"],
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #masthead-ad,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #player-ads,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #offer-module,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) .video-ads.ytp-ad-module,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) .ytp-ad-overlay-container,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) .ytp-ad-message-container,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) .ytp-ad-image-overlay,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) .ytp-ad-text-overlay,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) .ytp-ad-player-overlay,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) .ytp-ad-player-overlay-layout,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) .ytp-ad-action-interstitial,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) ytd-rich-section-renderer:has(ytd-banner-promo-renderer),
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) tp-yt-paper-dialog:has(yt-mealbar-promo-renderer),
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) tp-yt-paper-dialog:has(ytd-mealbar-promo-renderer),
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) tp-yt-paper-dialog:has(ytd-enforcement-message-view-model),
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) tp-yt-paper-dialog:has(yt-enforcement-message-view-model) {
+/* Single compiled root guard + Blink :is() fast-path matching */
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) :is(
+  ytd-ad-slot-renderer,
+  ad-slot-renderer,
+  ytd-in-feed-ad-layout-renderer,
+  ytd-banner-promo-renderer,
+  ytd-statement-banner-renderer,
+  ytd-mealbar-promo-renderer,
+  yt-mealbar-promo-renderer,
+  ytd-display-ad-renderer,
+  ytd-promoted-sparkles-web-renderer,
+  ytd-promoted-sparkles-text-search-renderer,
+  ytd-promoted-video-renderer,
+  ytd-compact-promoted-video-renderer,
+  ytd-player-legacy-desktop-watch-ads-renderer,
+  ytd-action-companion-ad-renderer,
+  ytd-brand-video-singleton-renderer,
+  ytd-brand-video-shelf-renderer,
+  ytm-promoted-sparkles-web-renderer,
+  ytm-companion-ad-renderer,
+  ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+  ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads-description-sheet"],
+  #masthead-ad,
+  #player-ads,
+  #offer-module,
+  .video-ads.ytp-ad-module,
+  .ytp-ad-overlay-container,
+  .ytp-ad-message-container,
+  .ytp-ad-image-overlay,
+  .ytp-ad-text-overlay,
+  .ytp-ad-player-overlay,
+  .ytp-ad-player-overlay-layout,
+  .ytp-ad-action-interstitial,
+  ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),
+  ytd-rich-section-renderer:has(> #content > ytd-statement-banner-renderer),
+  ytd-rich-section-renderer:has(> #content > ytd-banner-promo-renderer),
+  tp-yt-paper-dialog:has(> yt-mealbar-promo-renderer),
+  tp-yt-paper-dialog:has(> ytd-mealbar-promo-renderer),
+  tp-yt-paper-dialog:has(> ytd-enforcement-message-view-model),
+  tp-yt-paper-dialog:has(> yt-enforcement-message-view-model)
+) {
   display: none !important;
 }
 
-/* Zero-frame black shield during dynamic ad skip */
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player.ad-showing video,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player.ad-interrupting video {
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) :is(
+  #movie_player.ad-showing,
+  #movie_player.ad-interrupting
+) video {
   opacity: 0 !important;
 }
 
-/* Subtle PRO badge on YouTube topbar logo */
 html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-badge="false"]) ytd-topbar-logo-renderer #country-code {
   font-size: 0 !important;
 }
@@ -62,9 +64,4 @@ html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-badge="false"]) ytd-top
   border-radius: 4px;
   margin-left: 2px;
   vertical-align: super;
-}
-
-#yt-pro-pip-btn:hover svg {
-  transform: scale(1.08);
-  transition: transform 0.15s ease;
 }

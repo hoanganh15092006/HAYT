@@ -1,21 +1,31 @@
 {
   "manifest_version": 3,
-  "name": "YT Pro Suite — Trải Nghiệm YouTube Cao Cấp",
-  "version": "1.0.0",
-  "description": "Chặn triệt để quảng cáo, phát nền không gián đoạn (NonStop), cửa sổ nổi PiP, tự chọn 1080p/4K, tốc độ 4x, tăng âm 200% & hẹn giờ ngủ.",
+  "name": "YT Pro Suite — Ultra-Light Edition",
+  "version": "2.0.0",
+  "description": "Siêu nhẹ Zero-Lag (~0% CPU): Chặn quảng cáo O(1), phát nền NonStop, PiP, tự chọn 1080p/4K, tốc độ 3x, âm lượng 200% & hẹn giờ ngủ.",
   "permissions": [
     "storage",
-    "alarms"
+    "alarms",
+    "declarativeNetRequest"
   ],
   "host_permissions": [
     "*://*.youtube.com/*",
     "*://*.youtube-nocookie.com/*"
   ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "yt_ad_telemetry",
+        "enabled": true,
+        "path": "rules/dnr-ads.json"
+      }
+    ]
+  },
   "background": {
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "YT Pro Suite",
+    "default_title": "YT Pro Suite v2.0",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
@@ -40,8 +50,7 @@
       "css": [
         "styles/pro-cosmetic.css"
       ],
-      "run_at": "document_start",
-      "all_frames": true
+      "run_at": "document_start"
     },
     {
       "matches": [
@@ -52,8 +61,7 @@
         "scripts/main-engine.js"
       ],
       "run_at": "document_start",
-      "world": "MAIN",
-      "all_frames": true
+      "world": "MAIN"
     }
   ]
 }

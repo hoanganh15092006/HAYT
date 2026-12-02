@@ -1,7 +1,9 @@
 (() => {
   'use strict';
 
-  const DEFAULT_SETTINGS = {
+  if (location.pathname.startsWith('/live_chat')) return;
+
+  const DEFAULTS = {
     enabled: true,
     adblock: true,
     backgroundPlay: true,
@@ -12,64 +14,57 @@
     volumeBoost: 100
   };
 
-  function applyDomAttributes(settings) {
+  function syncAttributes(s) {
     const root = document.documentElement;
     if (!root) return;
-    root.dataset.ytProEnabled = String(settings.enabled !== false);
-    root.dataset.ytProAdblock = String(settings.adblock !== false);
-    root.dataset.ytProBadge = String(settings.proBadge !== false);
+    root.dataset.ytProEnabled = s.enabled === false ? 'false' : 'true';
+    root.dataset.ytProAdblock = s.adblock === false ? 'false' : 'true';
+    root.dataset.ytProBadge = s.proBadge === false ? 'false' : 'true';
   }
 
-  function broadcastToMainWorld(settings) {
+  function pushConfig(s) {
     if (document.documentElement) {
-      applyDomAttributes(settings);
+      syncAttributes(s);
     } else {
-      document.addEventListener(
-        'DOMContentLoaded',
-        () => applyDomAttributes(settings),
-        { once: true }
-      );
+      document.addEventListener('DOMContentLoaded', () => syncAttributes(s), { once: true });
     }
-    window.dispatchEvent(new CustomEvent('yt-pro-config', { detail: settings }));
+    window.dispatchEvent(new CustomEvent('yt-pro-config', { detail: s }));
   }
 
-  // Apply defaults synchronously at document_start
-  broadcastToMainWorld(DEFAULT_SETTINGS);
+  pushConfig(DEFAULTS);
 
-  function refreshSettings() {
+  function loadAndPush() {
     try {
-      chrome.storage.local.get(DEFAULT_SETTINGS, (stored) => {
-        if (!chrome.runtime.lastError && stored) {
-          broadcastToMainWorld(stored);
-        }
+      chrome.storage.local.get(DEFAULTS, (res) => {
+        if (!chrome.runtime.lastError && res) pushConfig(res);
       });
     } catch (_) {}
   }
 
-  refreshSettings();
+  loadAndPush();
 
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local') {
-        refreshSettings();
+      if (area !== 'local') return;
+      // Ignore pure counter ticks so we don't re-dispatch config on every blocked ad!
+      const keys = Object.keys(changes);
+      if (keys.length === 1 && (keys[0] === 'totalBlocked' || keys[0] === 'sleepEndTime')) {
+        return;
       }
+      loadAndPush();
     });
 
-    // Relay commands from Popup or Sleep Timer Service Worker to MAIN world
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg?.type === 'PRO_COMMAND' && msg.command) {
-        window.dispatchEvent(
-          new CustomEvent('yt-pro-command', { detail: { command: msg.command } })
-        );
+        window.dispatchEvent(new CustomEvent('yt-pro-command', { detail: msg.command }));
         sendResponse({ ok: true });
       }
       return false;
     });
   } catch (_) {}
 
-  // Forward blocked ad events to background badge counter
   window.addEventListener('yt-pro-blocked', (e) => {
-    const count = Number(e?.detail?.count) || 1;
+    const count = Number(e?.detail) || 1;
     try {
       chrome.runtime.sendMessage({ type: 'AD_BLOCKED', count }).catch(() => {});
     } catch (_) {}
