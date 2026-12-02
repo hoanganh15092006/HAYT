@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YT Pro Suite</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <img src="../icons/icon48.png" alt="YT Pro Suite" class="logo" />
+        <div>
+          <div class="title-row">
+            <h1>YT Pro Suite</h1>
+            <span class="pro-pill">PRO</span>
+          </div>
+          <p id="statusLabel" class="status active">Đang kích hoạt mọi tính năng</p>
+        </div>
+      </div>
+      <label class="switch" title="Bật / Tắt toàn bộ tiện ích">
+        <input type="checkbox" id="enabledToggle" checked />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <div class="stats-row">
+      <div class="stat-box">
+        <span class="stat-num" id="tabBlocked">0</span>
+        <span class="stat-caption">Quảng cáo (Tab)</span>
+      </div>
+      <div class="stat-box">
+        <span class="stat-num" id="totalBlocked">0</span>
+        <span class="stat-caption">Tổng đã chặn</span>
+      </div>
+      <button id="pipTriggerBtn" class="pip-action-btn" type="button" title="Phím tắt: Alt + P">
+        <span>Cửa sổ nổi</span>
+        <small>PiP · Alt+P</small>
+      </button>
+    </div>
+
+    <section class="card">
+      <div class="section-title">Tính năng cốt lõi</div>
+      <label class="toggle-row">
+        <span>Chặn sạch quảng cáo &amp; gạ mua gói</span>
+        <input type="checkbox" id="adblockToggle" checked />
+      </label>
+      <label class="toggle-row">
+        <span>Phát nền &amp; Không tự dừng (NonStop)</span>
+        <input type="checkbox" id="bgPlayToggle" checked />
+      </label>
+      <label class="toggle-row">
+        <span>Hiện nút PiP trên thanh phát video</span>
+        <input type="checkbox" id="pipBtnToggle" checked />
+      </label>
+      <label class="toggle-row">
+        <span>Gắn huy hiệu PRO cạnh logo YouTube</span>
+        <input type="checkbox" id="proBadgeToggle" checked />
+      </label>
+    </section>
+
+    <section class="card">
+      <div class="section-title">Điều khiển trình phát</div>
+
+      <div class="control-row">
+        <label for="qualitySelect">Độ phân giải tự động</label>
+        <select id="qualitySelect">
+          <option value="max">Cao nhất có sẵn (Max)</option>
+          <option value="hd2160">4K Ultra HD (2160p)</option>
+          <option value="hd1440">2K Quad HD (1440p)</option>
+          <option value="hd1080" selected>Full HD (1080p)</option>
+          <option value="hd720">HD (720p)</option>
+          <option value="auto">Mặc định của YouTube</option>
+        </select>
+      </div>
+
+      <div class="control-col">
+        <div class="label-split">
+          <span>Tốc độ phát</span>
+          <strong id="speedValue">1.0x</strong>
+        </div>
+        <div class="speed-presets" id="speedPresets">
+          <button type="button" data-speed="1">1x</button>
+          <button type="button" data-speed="1.25">1.25x</button>
+          <button type="button" data-speed="1.5">1.5x</button>
+          <button type="button" data-speed="2">2x</button>
+          <button type="button" data-speed="2.5">2.5x</button>
+          <button type="button" data-speed="3">3x</button>
+        </div>
+      </div>
+
+      <div class="control-col">
+        <div class="label-split">
+          <span>Khuếch đại âm lượng</span>
+          <strong id="volumeValue">100%</strong>
+        </div>
+        <input type="range" id="volumeRange" min="100" max="200" step="10" value="100" />
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="label-split">
+        <span class="section-title" style="margin:0">Hẹn giờ tắt video</span>
+        <span id="sleepStatus" class="sleep-badge">Đang tắt</span>
+      </div>
+      <div class="sleep-buttons" id="sleepButtons">
+        <button type="button" data-min="0">Tắt</button>
+        <button type="button" data-min="15">15p</button>
+        <button type="button" data-min="30">30p</button>
+        <button type="button" data-min="45">45p</button>
+        <button type="button" data-min="60">60p</button>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <button id="resetStatsBtn" class="ghost-btn" type="button">Xoá bộ đếm</button>
+      <span class="ver">YT Pro Suite v1.0</span>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
