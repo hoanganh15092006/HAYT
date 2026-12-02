@@ -1,10 +1,11 @@
-/* Strictly scoped to #movie_player ONLY — zero page-wide layout recalculation, zero :has() */
+/* Strictly scoped to #movie_player ONLY — hides ALL in-player ad modules, endcaps & skip UI */
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .video-ads,
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-module,
 html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-overlay-container,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-image-overlay,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-text-overlay,
 html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-player-overlay,
 html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-player-overlay-layout,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-action-interstitial {
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-action-interstitial,
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-timed-pie-countdown-container {
   display: none !important;
 }
 
