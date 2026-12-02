@@ -10,8 +10,24 @@ html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movi
 }
 
 html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player.ad-showing video,
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player.ad-interrupting video {
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player.ad-interrupting video,
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player[data-ytpro-ad] video {
   opacity: 0 !important;
+}
+
+/* Full black cover while any ad (incl. server-stitched SABR ads) is running — nothing of the ad is visible */
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player[data-ytpro-ad]::after {
+  content: 'Đang bỏ qua quảng cáo…';
+  position: absolute;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  color: rgba(255, 255, 255, 0.55);
+  font: 500 13px Roboto, Arial, sans-serif;
+  pointer-events: none;
 }
 
 html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-badge="false"]) ytd-topbar-logo-renderer #country-code {

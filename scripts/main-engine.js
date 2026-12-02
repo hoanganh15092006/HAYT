@@ -78,8 +78,20 @@
     return hit;
   }
 
+  // Remember real (main) video lengths so we never seek a stitched ad to the end of the MAIN video
+  const mainLengths = new Map();
+  function rememberLength(p) {
+    const d = p && p.videoDetails;
+    if (d && d.videoId && d.lengthSeconds) {
+      mainLengths.set(d.videoId, Number(d.lengthSeconds) || 0);
+    }
+  }
+
   function stripPlayerAdsFast(res) {
-    if (!cfg.enabled || !cfg.adblock || !res || typeof res !== 'object') return res;
+    if (!res || typeof res !== 'object') return res;
+    if (res.videoDetails) rememberLength(res);
+    if (res.playerResponse && res.playerResponse.videoDetails) rememberLength(res.playerResponse);
+    if (!cfg.enabled || !cfg.adblock) return res;
     let hit = stripPlayerNode(res);
     if (res.playerResponse && typeof res.playerResponse === 'object') {
       if (stripPlayerNode(res.playerResponse)) hit = true;
@@ -166,6 +178,7 @@
   let lastMainTime = 0;
   let endcapReloads = 0;
   let endcapTimer = 0;
+  let adStartedAt = 0;
   const audioMap = new WeakMap();
 
   function getRealWatchVideoId() {
@@ -243,12 +256,7 @@
 
   function forceBypassEndcap() {
     if (!boundPlayer || !cfg.enabled || !cfg.adblock) return;
-    if (
-      !boundPlayer.classList.contains('ad-showing') &&
-      !boundPlayer.classList.contains('ad-interrupting')
-    ) {
-      return;
-    }
+    if (!isAdNow()) return;
     const realVid = getRealWatchVideoId();
     if (realVid && endcapReloads < 2) {
       endcapReloads++;
@@ -258,16 +266,43 @@
     }
   }
 
-  function handlePlayerAdState() {
-    if (!boundPlayer || !cfg.enabled || !cfg.adblock) return;
-
-    const isAd =
+  function isAdNow() {
+    if (!boundPlayer) return false;
+    if (
       boundPlayer.classList.contains('ad-showing') ||
-      boundPlayer.classList.contains('ad-interrupting');
+      boundPlayer.classList.contains('ad-interrupting')
+    ) {
+      return true;
+    }
+    try {
+      // Real YouTube player API: -1 = no ad, >0 = ad active (works for server-stitched SABR ads)
+      return (boundPlayer.getAdState?.() ?? -1) > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setAdCover(on) {
+    if (!boundPlayer) return;
+    if (on) {
+      if (!boundPlayer.hasAttribute('data-ytpro-ad')) boundPlayer.setAttribute('data-ytpro-ad', '');
+    } else if (boundPlayer.hasAttribute('data-ytpro-ad')) {
+      boundPlayer.removeAttribute('data-ytpro-ad');
+    }
+  }
+
+  function handlePlayerAdState() {
+    if (!boundPlayer || !cfg.enabled || !cfg.adblock) {
+      setAdCover(false);
+      return;
+    }
+
+    const isAd = isAdNow();
 
     if (!isAd) {
       clearTimeout(endcapTimer);
       endcapTimer = 0;
+      setAdCover(false);
       if (wasInAd) {
         wasInAd = false;
         if (boundVideo) boundVideo.muted = userMuted;
@@ -276,19 +311,17 @@
       return;
     }
 
+    // Cover + mute on the very same frame the ad starts (before it can paint or make sound)
     if (!wasInAd) {
       wasInAd = true;
       if (boundVideo) userMuted = boundVideo.muted;
+      adStartedAt = performance.now();
       countBlocked(1);
     }
+    setAdCover(true);
+    if (boundVideo) boundVideo.muted = true;
 
-    try {
-      boundPlayer.skipAd?.();
-      boundPlayer.finishAd?.();
-    } catch (_) {}
-
-    // If YouTube shows a static 5s pie-countdown endcap ("Hồ sơ đã xác minh" / "Bỏ qua")
-    // where there is no video stream left to seek, immediately load the main video!
+    // Static 5s pie-countdown endcap ("Hồ sơ đã xác minh" / "Bỏ qua"): jump straight back to the video
     const hasPieEndcap = boundPlayer.querySelector(
       '.ytp-ad-timed-pie-countdown-container, .ytp-ad-action-interstitial'
     );
@@ -298,41 +331,50 @@
     }
 
     if (boundVideo) {
-      boundVideo.muted = true;
       try {
-        boundVideo.playbackRate = 16;
+        if (boundVideo.playbackRate !== 16) boundVideo.playbackRate = 16;
       } catch (_) {}
       const dur = boundVideo.duration;
-      if (Number.isFinite(dur) && dur > 0.3) {
+      const mainLen = mainLengths.get(getRealWatchVideoId()) || 0;
+      // Only seek when the <video> holds a SEPARATE short ad. If the ad is stitched into the
+      // main stream (SABR), seeking to the end would skip the whole real video — so we don't.
+      const isSeparateAd =
+        Number.isFinite(dur) && dur > 0.3 && dur < 180 && (!mainLen || Math.abs(dur - mainLen) > 3);
+      if (isSeparateAd) {
         const target = dur - 0.1;
         if (boundVideo.currentTime < target - 0.15) {
           try {
             boundVideo.currentTime = target;
           } catch (_) {}
         }
-        if (boundVideo.paused) {
-          boundVideo.play().catch(() => {});
-        }
       }
+      if (boundVideo.paused) boundVideo.play().catch(() => {});
     }
 
-    // Safety net: if `ad-showing` is still stuck on a non-video endcap after 180ms, bypass immediately
+    // Safety net: if the ad is still running shortly after, reload the real video at the exact spot
     if (!endcapTimer) {
       endcapTimer = setTimeout(() => {
         endcapTimer = 0;
-        if (
-          boundPlayer &&
-          (boundPlayer.classList.contains('ad-showing') ||
-            boundPlayer.classList.contains('ad-interrupting')) &&
-          (!boundVideo ||
-            boundVideo.paused ||
-            boundVideo.ended ||
-            !Number.isFinite(boundVideo.duration) ||
-            boundVideo.currentTime >= boundVideo.duration - 0.25)
-        ) {
-          forceBypassEndcap();
-        }
-      }, 180);
+        if (isAdNow()) forceBypassEndcap();
+      }, 450);
+    }
+  }
+
+  // Per-frame check (native requestVideoFrameCallback, ~1µs/frame) catches ads that start
+  // without a class change — so the cover appears on the FIRST ad frame, not 250ms later.
+  let rvfcVideo = null;
+  function frameWatch(now, meta) {
+    if (!boundVideo || rvfcVideo !== boundVideo) return;
+    if (cfg.enabled && cfg.adblock) {
+      const ad = isAdNow();
+      if (ad || wasInAd) handlePlayerAdState();
+    }
+    boundVideo.requestVideoFrameCallback(frameWatch);
+  }
+  function startFrameWatch() {
+    if (boundVideo && rvfcVideo !== boundVideo && 'requestVideoFrameCallback' in boundVideo) {
+      rvfcVideo = boundVideo;
+      boundVideo.requestVideoFrameCallback(frameWatch);
     }
   }
 
@@ -432,10 +474,7 @@
 
   function onVideoTimeUpdate() {
     if (!boundPlayer || !cfg.enabled) return;
-    const isAd =
-      boundPlayer.classList.contains('ad-showing') ||
-      boundPlayer.classList.contains('ad-interrupting');
-    if (isAd) {
+    if (isAdNow()) {
       if (cfg.adblock) handlePlayerAdState();
     } else if (boundVideo && boundVideo.currentTime > 1) {
       const vid = getRealWatchVideoId();
@@ -453,22 +492,25 @@
     const p = document.getElementById('movie_player');
     if (!p) return;
 
-    const v = p.querySelector('video.html5-main-video') || p.querySelector('video');
-    if (v && v !== boundVideo) {
-      if (boundVideo) {
-        boundVideo.removeEventListener('loadedmetadata', handlePlayerAdState);
-        boundVideo.removeEventListener('timeupdate', onVideoTimeUpdate);
-      }
-      boundVideo = v;
-      boundVideo.addEventListener('loadedmetadata', handlePlayerAdState, { passive: true });
-      boundVideo.addEventListener('timeupdate', onVideoTimeUpdate, { passive: true });
-    }
-
     if (p !== boundPlayer) {
       playerObserver.disconnect();
       boundPlayer = p;
       playerObserver.observe(p, { attributes: true, attributeFilter: ['class'] });
     }
+
+    const v = p.querySelector('video.html5-main-video') || p.querySelector('video');
+    if (v && v !== boundVideo) {
+      if (boundVideo) {
+        boundVideo.removeEventListener('loadedmetadata', handlePlayerAdState);
+        boundVideo.removeEventListener('playing', handlePlayerAdState);
+        boundVideo.removeEventListener('timeupdate', onVideoTimeUpdate);
+      }
+      boundVideo = v;
+      boundVideo.addEventListener('loadedmetadata', handlePlayerAdState, { passive: true });
+      boundVideo.addEventListener('playing', handlePlayerAdState, { passive: true });
+      boundVideo.addEventListener('timeupdate', onVideoTimeUpdate, { passive: true });
+    }
+    startFrameWatch();
 
     mountPiPButton(p);
     handlePlayerAdState();
