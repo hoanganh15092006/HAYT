@@ -1,5 +1,4 @@
 const SLEEP_ALARM_NAME = 'yt-pro-sleep-timer';
-const DNR_RULESET_ID = 'yt_ad_telemetry';
 
 const DEFAULT_CONFIG = {
   enabled: true,
@@ -14,22 +13,9 @@ const DEFAULT_CONFIG = {
   sleepEndTime: 0
 };
 
-function syncDnrRuleset(enabled, adblock) {
-  const shouldEnable = enabled !== false && adblock !== false;
-  chrome.declarativeNetRequest
-    .updateEnabledRulesets(
-      shouldEnable
-        ? { enableRulesetIds: [DNR_RULESET_ID] }
-        : { disableRulesetIds: [DNR_RULESET_ID] }
-    )
-    .catch(() => {});
-}
-
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.get(DEFAULT_CONFIG, (current) => {
-    const merged = { ...DEFAULT_CONFIG, ...current };
-    chrome.storage.local.set(merged);
-    syncDnrRuleset(merged.enabled, merged.adblock);
+    chrome.storage.local.set({ ...DEFAULT_CONFIG, ...current });
   });
   chrome.action.setBadgeBackgroundColor({ color: '#d97706' }).catch(() => {});
 });
@@ -111,18 +97,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== SLEEP_ALARM_NAME) return;
   chrome.storage.local.set({ sleepEndTime: 0 });
-  chrome.tabs.query(
-    { url: ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'] },
-    (tabs) => {
-      for (const tab of tabs || []) {
-        if (typeof tab.id === 'number') {
-          chrome.tabs
-            .sendMessage(tab.id, { type: 'PRO_COMMAND', command: 'SLEEP_PAUSE' })
-            .catch(() => {});
-        }
+  chrome.tabs.query({ url: ['*://*.youtube.com/*'] }, (tabs) => {
+    for (const tab of tabs || []) {
+      if (typeof tab.id === 'number') {
+        chrome.tabs
+          .sendMessage(tab.id, { type: 'PRO_COMMAND', command: 'SLEEP_PAUSE' })
+          .catch(() => {});
       }
     }
-  );
+  });
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
@@ -134,13 +117,4 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   chrome.storage.session.remove(tabKey(tabId)).catch(() => {});
-});
-
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local') return;
-  if (changes.enabled || changes.adblock) {
-    chrome.storage.local.get({ enabled: true, adblock: true }, (cfg) => {
-      syncDnrRuleset(cfg.enabled, cfg.adblock);
-    });
-  }
 });

@@ -1,51 +1,15 @@
-/* Single compiled root guard + Blink :is() fast-path matching */
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) :is(
-  ytd-ad-slot-renderer,
-  ad-slot-renderer,
-  ytd-in-feed-ad-layout-renderer,
-  ytd-banner-promo-renderer,
-  ytd-statement-banner-renderer,
-  ytd-mealbar-promo-renderer,
-  yt-mealbar-promo-renderer,
-  ytd-display-ad-renderer,
-  ytd-promoted-sparkles-web-renderer,
-  ytd-promoted-sparkles-text-search-renderer,
-  ytd-promoted-video-renderer,
-  ytd-compact-promoted-video-renderer,
-  ytd-player-legacy-desktop-watch-ads-renderer,
-  ytd-action-companion-ad-renderer,
-  ytd-brand-video-singleton-renderer,
-  ytd-brand-video-shelf-renderer,
-  ytm-promoted-sparkles-web-renderer,
-  ytm-companion-ad-renderer,
-  ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
-  ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads-description-sheet"],
-  #masthead-ad,
-  #player-ads,
-  #offer-module,
-  .video-ads.ytp-ad-module,
-  .ytp-ad-overlay-container,
-  .ytp-ad-message-container,
-  .ytp-ad-image-overlay,
-  .ytp-ad-text-overlay,
-  .ytp-ad-player-overlay,
-  .ytp-ad-player-overlay-layout,
-  .ytp-ad-action-interstitial,
-  ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),
-  ytd-rich-section-renderer:has(> #content > ytd-statement-banner-renderer),
-  ytd-rich-section-renderer:has(> #content > ytd-banner-promo-renderer),
-  tp-yt-paper-dialog:has(> yt-mealbar-promo-renderer),
-  tp-yt-paper-dialog:has(> ytd-mealbar-promo-renderer),
-  tp-yt-paper-dialog:has(> ytd-enforcement-message-view-model),
-  tp-yt-paper-dialog:has(> yt-enforcement-message-view-model)
-) {
+/* Strictly scoped to #movie_player ONLY — zero page-wide layout recalculation, zero :has() */
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-overlay-container,
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-image-overlay,
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-text-overlay,
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-player-overlay,
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-player-overlay-layout,
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player .ytp-ad-action-interstitial {
   display: none !important;
 }
 
-html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) :is(
-  #movie_player.ad-showing,
-  #movie_player.ad-interrupting
-) video {
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player.ad-showing video,
+html:not([data-yt-pro-enabled="false"]):not([data-yt-pro-adblock="false"]) #movie_player.ad-interrupting video {
   opacity: 0 !important;
 }
 

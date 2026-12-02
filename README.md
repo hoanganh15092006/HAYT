@@ -1,26 +1,18 @@
-# HAYT — YT Pro Suite v2.0 (Ultra-Light Zero-Lag Edition)
+# HAYT — YT Pro Lite v3.0 (Player-Only Ultra-Light Edition)
 
-Tiện ích mở rộng trình duyệt Chrome (**Manifest V3**) mang lại trọn bộ trải nghiệm YouTube cao cấp trên cả `youtube.com` và `music.youtube.com` với kiến trúc **Zero-Lag (~0% CPU, không quét DOM)**.
+Tiện ích Chrome (**Manifest V3**) siêu nhẹ chuyên biệt **chỉ xử lý bên trong khung phát video (`#movie_player`)**, không can thiệp vào luồng mạng hay giao diện xung quanh trang YouTube để đạt độ mượt 100% như trình duyệt gốc.
 
-## Kiến trúc hiệu năng v2.0 (Ultra-Light)
-- **Tầng mạng C++ gốc (`declarativeNetRequest`)**: Chặn trực tiếp các luồng telemetry quảng cáo (`/api/stats/ads`, `/ptracking`, `/pagead/adview`) ngay trong nhân C++ của Chrome (0ms JS) mà không chạm vào bẫy kiểm tra anti-adblock.
-- **Lọc dữ liệu trực tiếp `O(1)` không đệ quy**: Xoá thẳng các nhánh `adPlacements`, `playerAds`, `adSlots` và các thẻ tài trợ theo đường dẫn cố định (không dùng đệ quy sâu, không cấp phát `Object.keys` / `WeakSet`, không gây dừng khung hình do Garbage Collector).
-- **0% CPU khi cuộn & xem video**: Loại bỏ hoàn toàn `MutationObserver` toàn trang (`subtree: true`). Chỉ theo dõi thuộc tính `class` trên duy nhất thẻ `#movie_player` và lắng nghe sự kiện gốc `iron-overlay-opened` / `yt-navigate-finish`.
-- **Service Worker tự ngủ 0MB RAM**: Lưu bộ đếm theo phiên trên `chrome.storage.session` và gom lô báo cáo (batch 3 giây), cho phép background worker ngủ hoàn toàn khi xem video.
+## Vì sao v3.0 Lite hoàn toàn không gây lag?
+1. **Không chặn mạng (`0` lỗi `ERR_BLOCKED_BY_CLIENT`)**: YouTube có cơ chế tự làm trễ/giật khung hình khi phát hiện trình chặn mạng chặn `/pagead/` hoặc `/api/stats/ads`. Bản v3.0 không dùng luật chặn mạng nên YouTube không bao giờ kích hoạt chế độ phạt hiệu năng.
+2. **Không hook `JSON.parse`, `fetch` hay biến toàn cục**: Không chạm vào quá trình tải dữ liệu Polymer, bình luận hay cuộn trang của YouTube; nạp ở chế độ `document_idle`.
+3. **Chỉ tác động lên đúng `#movie_player` (~10KB tổng dung lượng)**: CSS không dùng `:has()`, không ẩn hay tính toán lại bố cục các thẻ quảng cáo ngoài trang chủ/thanh bên.
 
-## Tính năng nổi bật
-- **Xem không quảng cáo & Ẩn gạ mua gói**: Lọc sạch dữ liệu quảng cáo từ `ytInitialPlayerResponse`, `ytInitialData`, `/youtubei/v1/*`, tự gỡ popup anti-adblock và ẩn các banner/hộp thoại mời chào (`ytd-mealbar-promo-renderer`).
-- **Phát nền & Không tự dừng (Background Play / NonStop)**: Giữ nhạc/video phát liên tục khi chuyển tab hoặc thu nhỏ trình duyệt; tự động gia hạn trạng thái hoạt động và xác nhận hộp thoại *"Video đã tạm dừng. Tiếp tục xem?"*.
-- **Cửa sổ nổi Picture-in-Picture (PiP)**: Nút PiP trực tiếp trên thanh điều khiển góc dưới phải của trình phát YouTube, phím tắt nhanh `Alt + P` hoặc bật từ Popup.
-- **Tự động khoá độ phân giải cao (Auto HD / 2K / 4K)**: Tự chọn chất lượng tối đa sẵn có (`1080p`, `1440p`, `4K` hoặc `Max`) ngay khi mở video.
-- **Tốc độ phát nhanh (`1x` – `3x`) & Khuếch đại âm lượng đến `200%`** (khởi tạo lười `AudioContext` chỉ khi nâng trên `100%`).
-- **Hẹn giờ ngủ (Sleep Timer)**: Tự động tạm dừng phát sau `15 / 30 / 45 / 60 phút`.
+## Tính năng tích hợp
+- **Bỏ qua tức thì quảng cáo trong khung chiếu video (`#movie_player`)**: Tự tắt tiếng quảng cáo, tua kịch kim và bấm nút Skip trong tích tắc.
+- **Phát nền & Nghe nhạc không tự dừng (NonStop)** trên `youtube.com` và `music.youtube.com`.
+- **Cửa sổ nổi Picture-in-Picture (PiP)**: Nút trên thanh phát video hoặc phím tắt `Alt + P`.
+- **Tự chọn độ phân giải cao (`1080p / 2K / 4K`)**, chỉnh tốc độ phát (`1x` – `3x`), khuếch đại âm lượng đến `200%` và **Hẹn giờ ngủ**.
 
-## Hướng dẫn cài đặt
-1. Tải mã nguồn về máy:
-   ```bash
-   git clone https://github.com/hoanganh15092006/HAYT.git
-   ```
-2. Mở trình duyệt **Google Chrome** (hoặc Edge / Brave / Cốc Cốc), truy cập `chrome://extensions/`.
-3. Bật **Developer mode** (*Chế độ dành cho nhà phát triển*) ở góc trên bên phải.
-4. Nhấn **Load unpacked** (*Tải tiện ích đã giải nén*) — hoặc nếu đã cài bản cũ thì chỉ cần bấm nút **Reload (⟳)** trên thẻ tiện ích!
+## Lưu ý quan trọng khi cài đặt (`chrome://extensions/`)
+- Hãy **gỡ hoặc tắt tất cả các extension chặn quảng cáo YouTube khác** (kể cả bản thử nghiệm cũ ở thư mục `addblock` ngoài nếu bạn từng nạp) vì bật 2 trình chặn cùng lúc trên YouTube sẽ gây xung đột và bị YouTube phạt làm chậm trang!
+- Bấm nút **Reload (⟳)** trên thẻ **YT Pro Lite** trong `chrome://extensions/` rồi nhấn `Ctrl + F5` trên tab YouTube.
