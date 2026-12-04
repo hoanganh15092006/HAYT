@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YT Pro Lite — Chặn Quảng Cáo Khung Video (Siêu Nhẹ)",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "Siêu nhẹ ~4KB: Chỉ chặn quảng cáo trong khung phát video (#movie_player), phát nền NonStop, PiP, Auto-HD & hẹn giờ ngủ. 0% lag.",
   "permissions": [
     "storage",
@@ -48,7 +48,9 @@
         "scripts/main-engine.js"
       ],
       "run_at": "document_start",
-      "world": "MAIN"
+      "world": "MAIN",
+      "match_about_blank": true,
+      "all_frames": true
     }
   ]
 }

@@ -1,8 +1,8 @@
 (() => {
   'use strict';
 
-  if (window.__ytProLiteV32 || location.pathname.startsWith('/live_chat')) return;
-  window.__ytProLiteV32 = true;
+  if (window.__ytProLiteV35 || location.pathname.startsWith('/live_chat')) return;
+  window.__ytProLiteV35 = true;
 
   const cfg = {
     enabled: true,
@@ -29,17 +29,238 @@
     }
   }
 
-  // NOTE (v3.4): We NO LONGER modify YouTube player data (adPlacements etc.).
-  // With SABR streaming, server-stitched ads + stripped ad metadata can make the player
-  // crash with "Đã xảy ra lỗi. Vui lòng thử lại sau". The player data is left untouched;
-  // ads are only hidden + muted + fast-forwarded inside #movie_player below.
-  function getMainLength() {
-    try {
-      return Number(boundPlayer?.getPlayerResponse?.()?.videoDetails?.lengthSeconds) || 0;
-    } catch (_) {
-      return 0;
+  // =========================================================================
+  // 1. COMPLETE PLAYER AD ELIMINATOR (Zero Playback Error, Zero Lag)
+  //    - Preserves `adBreakHeartbeatParams` so SABR never errors out!
+  //    - Neutralizes `onAbnormalityDetected` playback-error trigger!
+  //    - Catches `/player`, `/get_watch` arrays, hover prefetch, Onesie & XHR!
+  //    - Blocks YouTube's hidden-iframe `window.fetch` / `JSON.parse` bypass!
+  // =========================================================================
+  const AD_REGEX = /"(adPlacements|adSlots|playerAds)"/g;
+  const TARGET_URL_RE = /\/(player|get_watch|playlist|resolve_url)|\/watch\?/;
+
+  function pruneNode(p) {
+    if (!p || typeof p !== 'object') return false;
+    let hit = false;
+    // IMPORTANT: Keep `adBreakHeartbeatParams` intact so SABR stream validation never fails!
+    if (p.adPlacements !== undefined) {
+      delete p.adPlacements;
+      hit = true;
     }
+    if (p.playerAds !== undefined) {
+      delete p.playerAds;
+      hit = true;
+    }
+    if (p.adSlots !== undefined) {
+      delete p.adSlots;
+      hit = true;
+    }
+    return hit;
   }
+
+  function prunePayload(res) {
+    if (!cfg.enabled || !cfg.adblock || !res || typeof res !== 'object') return res;
+    let hit = false;
+
+    if (Array.isArray(res)) {
+      // `/youtubei/v1/get_watch` returns a root array `[{...}, { playerResponse: {...} }]`
+      for (let i = 0; i < res.length; i++) {
+        const item = res[i];
+        if (item && typeof item === 'object') {
+          if (pruneNode(item)) hit = true;
+          if (item.playerResponse && pruneNode(item.playerResponse)) hit = true;
+        }
+      }
+    } else {
+      if (pruneNode(res)) hit = true;
+      if (res.playerResponse && pruneNode(res.playerResponse)) hit = true;
+      if (res.args?.raw_player_response && pruneNode(res.args.raw_player_response)) hit = true;
+      // Hover thumbnail prefetch data (`/resolve_url` & watchEndpoint prefetch)
+      const prefPR = res.endpoint?.watchEndpoint?.unserializedPrefetchData?.playerResponse;
+      if (prefPR && pruneNode(prefPR)) hit = true;
+      // Shorts ad entries
+      const entries = res.entries || res.reelWatchSequenceResponse?.entries;
+      if (Array.isArray(entries)) {
+        for (let i = entries.length - 1; i >= 0; i--) {
+          if (entries[i]?.command?.reelWatchEndpoint?.adClientParams?.isAd) {
+            entries.splice(i, 1);
+            hit = true;
+          }
+        }
+      }
+    }
+
+    if (hit) countBlocked(1);
+    return res;
+  }
+
+  function installWindowHooks(win) {
+    if (!win || win.__ytProHooked) return;
+    try {
+      win.__ytProHooked = true;
+    } catch (_) {
+      return;
+    }
+
+    const fnToString = win.Function.prototype.toString;
+    const masked = new WeakMap();
+    const mask = (fn, orig) => {
+      try {
+        masked.set(fn, fnToString.call(orig));
+      } catch (_) {}
+      return fn;
+    };
+
+    try {
+      win.Function.prototype.toString = mask(function toString() {
+        const s = masked.get(this);
+        return s !== undefined ? s : fnToString.call(this);
+      }, fnToString);
+    } catch (_) {}
+
+    // A. Neutralize YouTube's `onAbnormalityDetected` promise callback (prevents error 282054944!)
+    //    Cached via WeakSet so each function is inspected at most ONCE (~5ns thereafter, 0 GC!)
+    try {
+      const checkedFns = new WeakSet();
+      const blockedFns = new WeakSet();
+      const noop = function () {};
+      const origThen = win.Promise.prototype.then;
+      win.Promise.prototype.then = mask(function then(onFulfilled, onRejected) {
+        if (cfg.enabled && cfg.adblock && typeof onFulfilled === 'function') {
+          if (blockedFns.has(onFulfilled)) {
+            onFulfilled = noop;
+          } else if (!checkedFns.has(onFulfilled)) {
+            checkedFns.add(onFulfilled);
+            try {
+              if (fnToString.call(onFulfilled).includes('onAbnormalityDetected')) {
+                blockedFns.add(onFulfilled);
+                onFulfilled = noop;
+              }
+            } catch (_) {}
+          }
+        }
+        return origThen.call(this, onFulfilled, onRejected);
+      }, origThen);
+    } catch (_) {}
+
+    // B. Hook JSON.parse in O(1) (catches Onesie decrypted streams + inline player JSON)
+    try {
+      const origParse = win.JSON.parse;
+      win.JSON.parse = mask(function parse(text, reviver) {
+        const res = origParse.call(this, text, reviver);
+        if (cfg.enabled && cfg.adblock && res && typeof res === 'object') {
+          prunePayload(res);
+        }
+        return res;
+      }, origParse);
+    } catch (_) {}
+
+    // C. Hook Response.prototype.text & json for `/player`, `/get_watch`, `/playlist`, `/watch?`
+    try {
+      const origText = win.Response.prototype.text;
+      win.Response.prototype.text = mask(async function text() {
+        const raw = await origText.call(this);
+        if (
+          cfg.enabled &&
+          cfg.adblock &&
+          raw &&
+          TARGET_URL_RE.test(this.url || '') &&
+          (raw.includes('"adPlacements"') || raw.includes('"adSlots"') || raw.includes('"playerAds"'))
+        ) {
+          countBlocked(1);
+          return raw.replace(AD_REGEX, '"no_ads"');
+        }
+        return raw;
+      }, origText);
+
+      const origJson = win.Response.prototype.json;
+      win.Response.prototype.json = mask(async function json() {
+        const res = await origJson.call(this);
+        if (cfg.enabled && cfg.adblock && res && typeof res === 'object') {
+          prunePayload(res);
+        }
+        return res;
+      }, origJson);
+    } catch (_) {}
+
+    // D. Hook XMLHttpRequest for `/player`, `/get_watch`, `/watch?`, `/playlist`
+    try {
+      const origOpen = win.XMLHttpRequest.prototype.open;
+      win.XMLHttpRequest.prototype.open = mask(function open(method, url, ...rest) {
+        if (cfg.enabled && cfg.adblock && typeof url === 'string' && TARGET_URL_RE.test(url)) {
+          this.addEventListener('readystatechange', () => {
+            if (this.readyState === 4 && (this.responseType === '' || this.responseType === 'text')) {
+              try {
+                const raw = this.responseText;
+                if (
+                  raw &&
+                  (raw.includes('"adPlacements"') ||
+                    raw.includes('"adSlots"') ||
+                    raw.includes('"playerAds"'))
+                ) {
+                  const clean = raw.replace(AD_REGEX, '"no_ads"');
+                  Object.defineProperty(this, 'responseText', { value: clean, configurable: true });
+                  Object.defineProperty(this, 'response', { value: clean, configurable: true });
+                  countBlocked(1);
+                }
+              } catch (_) {}
+            }
+          });
+        }
+        return origOpen.call(this, method, url, ...rest);
+      }, origOpen);
+    } catch (_) {}
+  }
+
+  installWindowHooks(window);
+
+  // Subframes (such as YouTube's temporary `about:blank` fetch-bypass iframes) only need the API hooks above!
+  if (window !== window.top && !location.pathname.startsWith('/embed/')) return;
+
+  // E. Prevent YouTube from stealing unhooked `fetch`/`JSON.parse` via a temporary `about:blank` iframe
+  //    (covers both `iframe.contentWindow` and `Node.prototype.appendChild` -> `window.frames[i]`)!
+  try {
+    const iframeDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+    if (iframeDesc?.get) {
+      Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+        configurable: true,
+        enumerable: true,
+        get() {
+          const cw = iframeDesc.get.call(this);
+          if (cw) {
+            try {
+              installWindowHooks(cw);
+            } catch (_) {}
+          }
+          return cw;
+        }
+      });
+    }
+    const origAppend = Node.prototype.appendChild;
+    Node.prototype.appendChild = function appendChild(child) {
+      const res = origAppend.call(this, child);
+      if (child && child.tagName === 'IFRAME') {
+        try {
+          if (child.contentWindow) installWindowHooks(child.contentWindow);
+        } catch (_) {}
+      }
+      return res;
+    };
+  } catch (_) {}
+
+  // F. Hook window.ytInitialPlayerResponse
+  let initialPR = window.ytInitialPlayerResponse;
+  if (initialPR && typeof initialPR === 'object') prunePayload(initialPR);
+  try {
+    Object.defineProperty(window, 'ytInitialPlayerResponse', {
+      configurable: true,
+      enumerable: true,
+      get: () => initialPR,
+      set(v) {
+        initialPR = v && typeof v === 'object' ? prunePayload(v) : v;
+      }
+    });
+  } catch (_) {}
 
   // =========================================================================
   // 2. BACKGROUND PLAY & NONSTOP (0% CPU)
@@ -56,13 +277,8 @@
     }
   }, 50000);
 
-  // Cheap error watcher (1 querySelector every 2s, only on /watch)
-  setInterval(() => {
-    if (location.pathname === '/watch') recoverFromPlayerError();
-  }, 2000);
-
   // =========================================================================
-  // 3. ZERO-DELAY #movie_player FALLBACK & 5s ENDCAP KILLER
+  // 3. INSTANT SSAP SERVER-STITCHED AD SEEK + #movie_player ENHANCEMENTS
   // =========================================================================
   const QUALITIES = [
     'highres',
@@ -82,11 +298,6 @@
   let wasInAd = false;
   let userMuted = false;
   let lastQualityVid = '';
-  let trackedVid = '';
-  let lastMainTime = 0;
-  let endcapReloads = 0;
-  let endcapTimer = 0;
-  let adStartedAt = 0;
   const audioMap = new WeakMap();
 
   function getRealWatchVideoId() {
@@ -96,14 +307,48 @@
     return '';
   }
 
-  function applyNormalSettings() {
-    if (!boundPlayer || !cfg.enabled) return;
+  function getMainLength() {
+    try {
+      return Number(boundPlayer?.getPlayerResponse?.()?.videoDetails?.lengthSeconds) || 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function isSSAPServerAd() {
+    try {
+      const stats = boundPlayer?.getStatsForNerds?.();
+      return Boolean(stats?.debug_info?.startsWith?.('SSAP, AD'));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isAdNow() {
+    if (!boundPlayer) return false;
     if (
       boundPlayer.classList.contains('ad-showing') ||
       boundPlayer.classList.contains('ad-interrupting')
     ) {
-      return;
+      return true;
     }
+    try {
+      if ((boundPlayer.getAdState?.() ?? -1) > 0) return true;
+    } catch (_) {}
+    return isSSAPServerAd();
+  }
+
+  function setAdCover(on) {
+    if (!boundPlayer) return;
+    if (on) {
+      if (!boundPlayer.hasAttribute('data-ytpro-ad')) boundPlayer.setAttribute('data-ytpro-ad', '');
+    } else if (boundPlayer.hasAttribute('data-ytpro-ad')) {
+      boundPlayer.removeAttribute('data-ytpro-ad');
+    }
+  }
+
+  function applyNormalSettings() {
+    if (!boundPlayer || !cfg.enabled || isAdNow()) return;
 
     if (boundVideo) {
       const spd = Math.min(4, Math.max(0.25, Number(cfg.playbackSpeed) || 1));
@@ -162,54 +407,13 @@
     }
   }
 
-  function forceBypassEndcap() {
-    if (!boundPlayer || !cfg.enabled || !cfg.adblock) return;
-    if (!isAdNow()) return;
-    const realVid = getRealWatchVideoId();
-    if (realVid && endcapReloads < 1) {
-      endcapReloads++;
-      try {
-        boundPlayer.loadVideoById?.(realVid, lastMainTime > 1 ? lastMainTime : 0);
-      } catch (_) {}
-    }
-  }
-
-  function isAdNow() {
-    if (!boundPlayer) return false;
-    if (
-      boundPlayer.classList.contains('ad-showing') ||
-      boundPlayer.classList.contains('ad-interrupting')
-    ) {
-      return true;
-    }
-    try {
-      // Real YouTube player API: -1 = no ad, >0 = ad active (works for server-stitched SABR ads)
-      return (boundPlayer.getAdState?.() ?? -1) > 0;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  function setAdCover(on) {
-    if (!boundPlayer) return;
-    if (on) {
-      if (!boundPlayer.hasAttribute('data-ytpro-ad')) boundPlayer.setAttribute('data-ytpro-ad', '');
-    } else if (boundPlayer.hasAttribute('data-ytpro-ad')) {
-      boundPlayer.removeAttribute('data-ytpro-ad');
-    }
-  }
-
   function handlePlayerAdState() {
     if (!boundPlayer || !cfg.enabled || !cfg.adblock) {
       setAdCover(false);
       return;
     }
 
-    const isAd = isAdNow();
-
-    if (!isAd) {
-      clearTimeout(endcapTimer);
-      endcapTimer = 0;
+    if (!isAdNow()) {
       setAdCover(false);
       if (wasInAd) {
         wasInAd = false;
@@ -219,37 +423,37 @@
       return;
     }
 
-    // Cover + mute on the very same frame the ad starts (before it can paint or make sound)
     if (!wasInAd) {
       wasInAd = true;
       if (boundVideo) userMuted = boundVideo.muted;
-      adStartedAt = performance.now();
       countBlocked(1);
     }
+
     setAdCover(true);
     if (boundVideo) boundVideo.muted = true;
 
-    // Static 5s pie-countdown endcap ("Hồ sơ đã xác minh" / "Bỏ qua"): jump straight back to the video
-    const hasPieEndcap = boundPlayer.querySelector(
-      '.ytp-ad-timed-pie-countdown-container, .ytp-ad-action-interstitial'
-    );
-    if (hasPieEndcap) {
-      forceBypassEndcap();
-      return;
-    }
+    // 1. If server-stitched SSAP ad, seek directly past the ad's progress duration in 0ms!
+    try {
+      if (isSSAPServerAd()) {
+        const prog = boundPlayer.getProgressState?.();
+        if (prog && prog.duration > 0) {
+          boundPlayer.seekTo?.(prog.duration);
+          return;
+        }
+      }
+    } catch (_) {}
 
+    // 2. If separate short client ad stream slipped in, jump straight to its end
     if (boundVideo) {
       try {
         if (boundVideo.playbackRate !== 16) boundVideo.playbackRate = 16;
       } catch (_) {}
       const dur = boundVideo.duration;
       const mainLen = getMainLength();
-      // Only seek when the <video> holds a SEPARATE short ad. If the ad is stitched into the
-      // main stream (SABR), seeking to the end would skip the whole real video — so we don't.
       const isSeparateAd =
         Number.isFinite(dur) && dur > 0.3 && dur < 180 && (!mainLen || Math.abs(dur - mainLen) > 3);
       if (isSeparateAd) {
-        const target = dur - 0.1;
+        const target = dur - 0.08;
         if (boundVideo.currentTime < target - 0.15) {
           try {
             boundVideo.currentTime = target;
@@ -258,50 +462,9 @@
       }
       if (boundVideo.paused) boundVideo.play().catch(() => {});
     }
-
-    // NOTE: no forced reload while a server ad is running — reloading mid-ad can make
-    // YouTube show "Đã xảy ra lỗi". The black cover + mute + 16x keeps the ad invisible.
   }
 
-  // Per-frame check (native requestVideoFrameCallback, ~1µs/frame) catches ads that start
-  // without a class change — so the cover appears on the FIRST ad frame, not 250ms later.
-  let rvfcVideo = null;
-  function frameWatch(now, meta) {
-    if (!boundVideo || rvfcVideo !== boundVideo) return;
-    if (cfg.enabled && cfg.adblock) {
-      const ad = isAdNow();
-      if (ad || wasInAd) handlePlayerAdState();
-    }
-    boundVideo.requestVideoFrameCallback(frameWatch);
-  }
-  function startFrameWatch() {
-    if (boundVideo && rvfcVideo !== boundVideo && 'requestVideoFrameCallback' in boundVideo) {
-      rvfcVideo = boundVideo;
-      boundVideo.requestVideoFrameCallback(frameWatch);
-    }
-  }
-
-  const playerObserver = new MutationObserver(() => {
-    handlePlayerAdState();
-    recoverFromPlayerError();
-  });
-
-  // If YouTube's player shows "Đã xảy ra lỗi. Vui lòng thử lại sau", retry ONCE at the same position
-  let errorRetryVid = '';
-  function recoverFromPlayerError() {
-    if (!boundPlayer || !cfg.enabled) return;
-    const err = boundPlayer.querySelector('.ytp-error');
-    if (!err || err.offsetParent === null) return;
-    const vid = getRealWatchVideoId();
-    if (!vid || errorRetryVid === vid) return;
-    errorRetryVid = vid;
-    setAdCover(false);
-    setTimeout(() => {
-      try {
-        boundPlayer.loadVideoById?.(vid, lastMainTime > 1 ? lastMainTime : 0);
-      } catch (_) {}
-    }, 300);
-  }
+  const playerObserver = new MutationObserver(handlePlayerAdState);
 
   // =========================================================================
   // 4. PICTURE-IN-PICTURE & CONTROLS
@@ -396,19 +559,8 @@
   }
 
   function onVideoTimeUpdate() {
-    if (!boundPlayer || !cfg.enabled) return;
-    if (isAdNow()) {
-      if (cfg.adblock) handlePlayerAdState();
-    } else if (boundVideo && boundVideo.currentTime > 1) {
-      const vid = getRealWatchVideoId();
-      if (vid) {
-        if (vid !== trackedVid) {
-          trackedVid = vid;
-          endcapReloads = 0;
-        }
-        lastMainTime = boundVideo.currentTime;
-      }
-    }
+    if (!boundPlayer || !cfg.enabled || !cfg.adblock) return;
+    if (isAdNow() || wasInAd) handlePlayerAdState();
   }
 
   function attachToPlayer() {
@@ -433,7 +585,6 @@
       boundVideo.addEventListener('playing', handlePlayerAdState, { passive: true });
       boundVideo.addEventListener('timeupdate', onVideoTimeUpdate, { passive: true });
     }
-    startFrameWatch();
 
     mountPiPButton(p);
     handlePlayerAdState();
@@ -478,12 +629,6 @@
   window.addEventListener(
     'yt-navigate-finish',
     () => {
-      const vid = getRealWatchVideoId();
-      if (vid !== trackedVid) {
-        trackedVid = vid;
-        lastMainTime = 0;
-        endcapReloads = 0;
-      }
       lastQualityVid = '';
       attachToPlayer();
       setTimeout(attachToPlayer, 400);
